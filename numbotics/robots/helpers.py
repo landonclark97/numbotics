@@ -56,14 +56,19 @@ def nb_joint_transform(offset: np.ndarray, axis: np.ndarray, q: np.ndarray, join
     
     elif joint_type == Constraint.PRISMATIC.value:
         R = np.ascontiguousarray(offset[:3, :3])
-        dist_along_axis = (R @ np.ascontiguousarray(axis)).repeat(B).reshape((3, B))
-        dist_along_axis = np.swapaxes(dist_along_axis, 0, -1)
-        dist_along_axis *= q
+        axis_world = R @ np.ascontiguousarray(axis)
         translated_offsets = np.zeros((B, 4, 4))
+<<<<<<< HEAD
         translated_offsets[:,3,3] = 1.0
         for i in prange(B):
             translated_offsets[i, :3, :3] = R
         translated_offsets[:, :3, 3] = offset[:3, 3] + dist_along_axis
+=======
+        translated_offsets[:, 3, 3] = 1.0
+        for i in prange(B):
+            translated_offsets[i, :3, :3] = R
+            translated_offsets[i, :3, 3] = offset[:3, 3] + axis_world * q[i]
+>>>>>>> 6e518398386138ea48717d80a3638cf661bd983e
         return translated_offsets
     
     elif joint_type == Constraint.SPHERICAL.value:
@@ -156,8 +161,12 @@ def nb_compute_jacobian(
                 T[j, :, :] = np.ascontiguousarray(T[j, :, :]) @ transforms[j]
             T_mats[:, i, :, :] = T
 
-    for i in prange(B):
-        T_mats[i, -1, :, :] = np.ascontiguousarray(T[i, :, :]) @ np.ascontiguousarray(offsets[-1])
+    if offsets.shape[0] > I:
+        for i in prange(B):
+            T_mats[i, -1, :, :] = np.ascontiguousarray(T[i, :, :]) @ np.ascontiguousarray(offsets[-1])
+    else:
+        for i in prange(B):
+            T_mats[i, -1, :, :] = np.ascontiguousarray(T[i, :, :])
 
     if use_com:
         for i in prange(B):
