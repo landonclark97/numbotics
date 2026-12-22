@@ -1,11 +1,10 @@
-import yaml
 import contextlib
 from weakref import WeakSet
 
 import numpy as np
 import networkx as nx
 
-from numbotics.physics import GraphChain, Constraint, PhysicsObject, Chain, Link
+from numbotics.physics import GraphChain, Constraint, PhysicsObject, Chain, Link, PointCloud
 from numbotics.math import rot_diff, trans_mat
 from numbotics.utils import Shape, logger
 from .robot import Robot
@@ -56,6 +55,8 @@ class Arm(Robot):
                 for fixed_joint in fixed_joint_sequence:
                     T @= fixed_joint.offset
                 offsets.append(T)
+            else:
+                offsets.append(np.eye(4))
 
             # This is nasty...
             self._link_joint_sequence[node] = (np.array(offsets), np.array(axes), np.array(types, dtype=np.int64), np.array(idxs, dtype=np.int64))
@@ -69,6 +70,11 @@ class Arm(Robot):
 
         # Populate self colliders cache
         self.self_collision_pairs()
+
+
+    @classmethod
+    def from_urdf(cls, urdf_path: str):
+        return cls(GraphChain.from_urdf(urdf_path))
 
 
     @property
@@ -237,6 +243,9 @@ class Arm(Robot):
                     if obj._collision_shape.shape == Shape.EMPTY:
                         continue
                     collision_pairs.add((link, obj))
+                elif isinstance(obj, PointCloud):
+                    for obj_point in obj._links_from_indices.values():
+                        collision_pairs.add((link, obj_point))
                 elif isinstance(obj, Chain):
                     for obj_link in obj._links:
                         collision_pairs.add((link, obj_link))
@@ -410,7 +419,7 @@ class Arm(Robot):
         return T.reshape(*initial_q_shape[:-1], 4, 4)
 
 
-    def jacobian(self, q: np.ndarray, frame: str, use_com: bool = False, local_pose: np.ndarray | None = None, global_pose: np.ndarray | None = False):
+    def jacobian(self, q: np.ndarray, frame: str, use_com: bool = False, local_pose: np.ndarray | None = None, global_pose: np.ndarray | None = None):
 
         sequence = self._link_joint_sequence.get(frame)
         if sequence is None:
@@ -562,7 +571,9 @@ class Arm(Robot):
             self_collision_pairs = self.self_collision_pairs()
             collision_pairs = self.collision_pairs()
             for obj in list(self._chain.world._static_objects.values()) + list(self._chain.world._dynamic_objects.values()):
-                if not isinstance(obj, Chain):
+                if isinstance(obj, PointCloud):
+                    pass
+                elif not isinstance(obj, Chain):
                     if obj._collision_shape.shape == Shape.EMPTY:
                         continue
                 obj_proximities = self._chain.distance_to(obj)
@@ -596,15 +607,19 @@ class Arm(Robot):
             return proximities
         
 
-    def closest_to(self, q: np.ndarray):
-        return min([p for p in self.collisions(q)], key=lambda x: x.distance)
+    def closest_to(self, q: np.ndarray, obj: PhysicsObject | Chain | Link | PointCloud | None = None):
+        if obj is None:
+            proximities = self.collisions(q)
+        else:
+            proximities = self.distance_to(q, obj)
+        return min(proximities, key=lambda x: x.distance)
 
 
     def in_collision(self, q: np.ndarray, threshold: float = 0.0):
         return self.closest_to(q).distance < threshold
 
 
-    def distance_to(self, q: np.ndarray, obj: PhysicsObject | Chain | Link, link : Link | None = None):
+    def distance_to(self, q: np.ndarray, obj: PhysicsObject | Chain | Link | PointCloud, link : Link | None = None):
         with self.stateless():
             self._chain.configuration = q
             collision_pairs = self.collision_pairs()
@@ -630,4 +645,3 @@ class Arm(Robot):
         if J.shape[0] == 1:
             return J[0]
         return J
-

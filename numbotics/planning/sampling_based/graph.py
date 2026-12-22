@@ -5,6 +5,7 @@ import numpy as np
 import networkx as nx
 
 from numbotics.math.geometry import ApproximateNearestNeighborsIndex
+from numbotics.utils.helpers import readonly_array
 
 
 
@@ -17,6 +18,7 @@ class Node:
     def __post_init__(self):
         if not self.id.startswith("v_") and not self.id.startswith("g_"):
             raise ValueError(f"Invalid node ID: {self.id}")
+        object.__setattr__(self, "state", readonly_array(self.state, dtype=float))
 
 
 

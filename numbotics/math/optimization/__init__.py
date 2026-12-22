@@ -1,7 +1,9 @@
 __all__ = [
-    'SO3_constraint',
+    'DEFAULT_SOLVER',
+    'SDP_SOLVER',
 ]
 
-from .constraints import (
-    SO3_constraint,
+from .defaults import (
+    DEFAULT_SOLVER,
+    SDP_SOLVER,
 )

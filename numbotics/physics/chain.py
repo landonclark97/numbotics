@@ -72,9 +72,13 @@ class Link:
             raise ValueError(f"Unexpected keyword arguments: {', '.join(kwargs.keys())}")
 
 
-    def __str__(self):
+    def _check_registered(self):
         if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
             raise ValueError("Link is not registered in the world")
+
+
+    def __str__(self):
+        self._check_registered()
         return f"{self._world_name}:entity_id_{self._body_id}:sub_id_{self._index}"
 
 
@@ -83,14 +87,24 @@ class Link:
 
 
     def __hash__(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         return hash(self.name)
 
 
     @property
     def world(self):
         return physics.get_world(name=self.world_name)
+
+
+    def _clone(self):
+        return Link(
+            mass=self._mass,
+            offset=np.array(self._offset, dtype=float, copy=True),
+            collision_shape=copy.deepcopy(self._collision_shape),
+            visual_shape=copy.deepcopy(self._visual_shape),
+            name=self._name,
+            inertia_diagonal=copy.deepcopy(self._inertia_diagonal),
+        )
 
 
     @property
@@ -127,45 +141,39 @@ class Link:
 
     @property
     def name(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         body_name = self.world._pyb_entity_map[self._body_id]._name
         return f'{self._world_name}:{body_name}:{self._name}'
 
 
     @property
     def mass(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         return self._pyb_client.getDynamicsInfo(self._body_id, self._index)[0]
     
 
     @mass.setter
     def mass(self, mass: float):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")        
+        self._check_registered()
         self._mass = mass
         self._pyb_client.changeDynamics(self._body_id, self._index, mass=mass)
 
     
     @property
     def inertia_diagonal(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         return np.array(self._pyb_client.getDynamicsInfo(self._body_id, self._index)[2])
     
 
     @inertia_diagonal.setter
     def inertia_diagonal(self, inertia_diagonal: np.ndarray):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._pyb_client.changeDynamics(self._body_id, self._index, localInertiaDiagonal=inertia_diagonal.tolist())
 
 
     @property
     def linear_damping(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         if not hasattr(self, '_linear_damping'):
             self._linear_damping = 0.04
         return self._linear_damping
@@ -173,16 +181,14 @@ class Link:
 
     @linear_damping.setter
     def linear_damping(self, linear_damping: float):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._linear_damping = linear_damping
         self._pyb_client.changeDynamics(self._body_id, self._index, linearDamping=linear_damping)
 
 
     @property
     def angular_damping(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         if not hasattr(self, '_angular_damping'):
             self._angular_damping = 0.04
         return self._angular_damping
@@ -190,100 +196,86 @@ class Link:
 
     @angular_damping.setter
     def angular_damping(self, angular_damping: float):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._angular_damping = angular_damping
         self._pyb_client.changeDynamics(self._body_id, self._index, angularDamping=angular_damping)
 
 
     @property
     def restitution(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         return self._pyb_client.getDynamicsInfo(self._body_id, self._index)[5]
     
 
     @restitution.setter
     def restitution(self, restitution: float):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._pyb_client.changeDynamics(self._body_id, self._index, restitution=restitution)
 
 
     @property
     def lateral_friction(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         return self._pyb_client.getDynamicsInfo(self._body_id, self._index)[1]
 
 
     @lateral_friction.setter
     def lateral_friction(self, lateral_friction: float):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._pyb_client.changeDynamics(self._body_id, self._index, lateralFriction=lateral_friction)
 
 
     @property
     def rolling_friction(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         return self._pyb_client.getDynamicsInfo(self._body_id, self._index)[6]
 
 
     @rolling_friction.setter
     def rolling_friction(self, rolling_friction: float):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._pyb_client.changeDynamics(self._body_id, self._index, rollingFriction=rolling_friction)
 
 
     @property
     def spinning_friction(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         return self._pyb_client.getDynamicsInfo(self._body_id, self._index)[7]
 
 
     @spinning_friction.setter
     def spinning_friction(self, spinning_friction: float):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._pyb_client.changeDynamics(self._body_id, self._index, spinningFriction=spinning_friction)
 
 
     @property
     def contact_damping(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         return self._pyb_client.getDynamicsInfo(self._body_id, self._index)[8]
 
 
     @contact_damping.setter
     def contact_damping(self, contact_damping: float):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._pyb_client.changeDynamics(self._body_id, self._index, contactDamping=contact_damping)
 
 
     @property
     def contact_stiffness(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         return self._pyb_client.getDynamicsInfo(self._body_id, self._index)[9]
 
 
     @contact_stiffness.setter
     def contact_stiffness(self, contact_stiffness: float):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._pyb_client.changeDynamics(self._body_id, self._index, contactStiffness=contact_stiffness)
 
 
     @property
     def pose(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         if self._index == -1:
             p, q = self._pyb_client.getBasePositionAndOrientation(self._body_id)
         else:
@@ -292,11 +284,36 @@ class Link:
             )
             p, q = state[4], state[5]
         return trans_mat(pos=np.array(p), orn=_R.from_quat(q).as_matrix())
-    
+
+
+    @property
+    def position(self):
+        self._check_registered()
+        if self._index == -1:
+            p, _ = self._pyb_client.getBasePositionAndOrientation(self._body_id)
+        else:
+            state = self._pyb_client.getLinkState(
+                self._body_id, self._index, computeForwardKinematics=False
+            )
+            p = state[4]
+        return np.array(p)
+
+
+    @property
+    def orientation(self):
+        self._check_registered()
+        if self._index == -1:
+            _, q = self._pyb_client.getBasePositionAndOrientation(self._body_id)
+        else:
+            state = self._pyb_client.getLinkState(
+                self._body_id, self._index, computeForwardKinematics=False
+            )
+            q = state[5]
+        return _R.from_quat(q).as_matrix()
+
 
     def apply_wrench(self, wrench: np.ndarray, position: np.ndarray = np.zeros((3,)), local: bool = False):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._pyb_client.applyExternalForce(
             self._body_id, self._index, wrench[:3].tolist(), position.tolist(), self._pyb_client.LINK_FRAME if local else self._pyb_client.WORLD_FRAME
         )
@@ -306,30 +323,29 @@ class Link:
 
 
     def apply_force(self, force: np.ndarray, position: np.ndarray = np.zeros((3,)), local: bool = False):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._pyb_client.applyExternalForce(
             self._body_id, self._index, force.tolist(), position.tolist(), self._pyb_client.LINK_FRAME if local else self._pyb_client.WORLD_FRAME
         )
 
 
     def apply_torque(self, torque: np.ndarray, local: bool = False):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         self._pyb_client.applyExternalTorque(self._body_id, self._index, torque.tolist(), self._pyb_client.LINK_FRAME if local else self._pyb_client.WORLD_FRAME)
 
 
     @property
     def contacts(self):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+        self._check_registered()
         contact_list = []
-        contacts = self._pyb_client.getContactPoints(self._body_id, self._index)
+        contacts = self._pyb_client.getContactPoints(bodyA=self._body_id, linkIndexA=self._index)
         for contact in contacts:
             if (target := self.world._pyb_entity_map.get(contact[2])) is None:
                 raise ValueError(f"Target {contact[2]} is not a valid object in the world")
             if isinstance(target, Chain):
                 target = target._links_from_indices[contact[4]]
+            elif isinstance(target, physics.PointCloud):
+                target = target._entity_from_link_index(contact[4])
             
             contact_list.append(
                 physics.Contact(
@@ -349,22 +365,30 @@ class Link:
         return contact_list
     
 
-    def distance_to(self, target: 'physics.PhysicsObject | Link | Chain', max_distance: float = np.inf):
-        if self._body_id is None or self._index is None or self._world_name is None or self._pyb_client is None:
-            raise ValueError("Link is not registered in the world")
+    def distance_to(self, target: 'physics.PhysicsObject | Link | Chain | physics.PointCloud | physics.PointCloudPoint', max_distance: float = np.inf):
+        self._check_registered()
+        if isinstance(target, physics.PointCloud):
+            proximity_list = []
+            for point in target._links_from_indices.values():
+                proximity_list.extend(self.distance_to(point, max_distance=max_distance))
+            return proximity_list
+
         proximity_list = []
+        target_is_link = isinstance(target, (Link, physics.PointCloudPoint))
         distances = self._pyb_client.getClosestPoints(
             self._body_id, 
-            target._body_id if isinstance(target, Link) else target._pyb_id, 
+            target._body_id if target_is_link else target._pyb_id,
             max_distance, 
             linkIndexA=self._index,
-            **({'linkIndexB': target._index} if isinstance(target, Link) else {}),
+            **({'linkIndexB': target._index} if target_is_link else {}),
         )
         for distance in distances:
             if (target := self.world._pyb_entity_map.get(distance[2])) is None:
                 raise ValueError(f"Target {distance[2]} is not a valid object in the world")
             if isinstance(target, Chain):
                 target = target._links_from_indices[distance[4]]
+            elif isinstance(target, physics.PointCloud):
+                target = target._entity_from_link_index(distance[4])
             
             proximity_list.append(
                 physics.Proximity(
@@ -547,11 +571,11 @@ class Chain:
             if self._world_name is not None:
                 try:
                     self._pyb_client.removeBody(self._pyb_id)
-                except pyb.error:
+                except Exception:
                     pass
                 try:
                     physics.get_world(name=self._world_name).unregister(self)
-                except KeyError:
+                except Exception:
                     pass
             self._world_name = None
             self._pyb_id = None
@@ -572,6 +596,19 @@ class Chain:
     @classmethod
     def inferred_attrs(cls):
         return ['pyb_id', 'pyb_client']
+
+
+    def _clone_to_world(self, world_name: str):
+        raise NotImplementedError(f"Cannot clone chain type {type(self)}")
+
+
+    def _copy_state_to(self, cloned: 'Chain'):
+        cloned.base_pose = self.base_pose
+        cloned.base_velocity = self.base_velocity
+        cloned.configuration = self.configuration
+        cloned.velocity = self.velocity
+        cloned.effort = self.effort
+        return cloned
     
 
     @property
@@ -915,13 +952,15 @@ class Chain:
     @property
     def contacts(self):
         contact_list = []
-        contacts = self._pyb_client.getContactPoints(self._pyb_id)
+        contacts = self._pyb_client.getContactPoints(bodyA=self._pyb_id)
         for contact in contacts:
             subject = self._links_from_indices[contact[3]]
             if (target := self.world._pyb_entity_map.get(contact[2])) is None:
                 raise ValueError(f"Target {contact[2]} is not a valid object in the world")
             if isinstance(target, Chain):
                 target = target._links_from_indices[contact[4]]
+            elif isinstance(target, physics.PointCloud):
+                target = target._entity_from_link_index(contact[4])
             
             contact_list.append(
                 physics.Contact(
@@ -941,13 +980,20 @@ class Chain:
         return contact_list
     
 
-    def distance_to(self, target: 'physics.PhysicsObject | Link | Chain', max_distance: float = np.inf):
+    def distance_to(self, target: 'physics.PhysicsObject | Link | Chain | physics.PointCloud | physics.PointCloudPoint', max_distance: float = np.inf):
+        if isinstance(target, physics.PointCloud):
+            proximity_list = []
+            for point in target._links_from_indices.values():
+                proximity_list.extend(self.distance_to(point, max_distance=max_distance))
+            return proximity_list
+
         proximity_list = []
+        target_is_link = isinstance(target, (Link, physics.PointCloudPoint))
         distances = self._pyb_client.getClosestPoints(
             self._pyb_id, 
-            target._pyb_id, 
+            target._body_id if target_is_link else target._pyb_id,
             max_distance, 
-            **({'linkIndexB': target._index} if isinstance(target, Link) else {}),
+            **({'linkIndexB': target._index} if target_is_link else {}),
         )
         for distance in distances:
             subject = self._links_from_indices[distance[3]]
@@ -955,6 +1001,8 @@ class Chain:
                 raise ValueError(f"Target {distance[2]} is not a valid object in the world")
             if isinstance(target, Chain):
                 target = target._links_from_indices[distance[4]]
+            elif isinstance(target, physics.PointCloud):
+                target = target._entity_from_link_index(distance[4])
             
             proximity_list.append(
                 physics.Proximity(
@@ -1079,6 +1127,17 @@ class SerialChain(Chain):
         super().__init__(base_id, _links, _joints, static_base, **kwargs)
 
 
+    def _clone_to_world(self, world_name: str):
+        cloned = SerialChain(
+            links=[link._clone() for link in self._links],
+            joints=[joint._clone() for joint in self._joints],
+            static_base=self._static_base,
+            world_name=world_name,
+            name=self._name,
+        )
+        return self._copy_state_to(cloned)
+
+
 
 class GraphChain(Chain):
     def __init__(self, G: nx.DiGraph, static_base: bool = False, **kwargs):
@@ -1190,3 +1249,21 @@ class GraphChain(Chain):
     @classmethod
     def inferred_attrs(cls):
         return super().inferred_attrs() + ['links', 'joints']
+
+
+    def _clone_to_world(self, world_name: str):
+        G = copy.deepcopy(self._G)
+
+        for node in G.nodes:
+            G.nodes[node]["link"] = G.nodes[node]["link"]._clone()
+
+        for edge in G.edges:
+            G.edges[edge]["joint"] = G.edges[edge]["joint"]._clone()
+
+        cloned = GraphChain(
+            G,
+            static_base=self._static_base,
+            world_name=world_name,
+            name=self._name,
+        )
+        return self._copy_state_to(cloned)

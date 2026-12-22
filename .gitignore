@@ -21,3 +21,5 @@ numerical_robotics.egg-info
 /numbotics/tests/models/*
 numbotics/tests/models/
 numbotics/tests/models/*
+
+.cache/

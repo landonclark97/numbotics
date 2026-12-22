@@ -25,6 +25,8 @@ plane = phys.object.Plane(0, np.array([0, 0, 1]), width=10, height=10, static=Tr
 chain = phys.GraphChain.from_urdf('./numbotics/tests/models/kortex/kinova_no_obs.urdf')
 # obs = phys.helpers._chain_from_urdf('./numbotics/tests/models/objects_kinova.urdf')
 
+world.add_trace('ee_trace', lambda: chain._links[13].position, color=(1.0, 0.0, 0.0), linewidth=5.0)
+
 chain.configuration = np.random.uniform(chain.joint_limits[:, 0] + 1e-1, chain.joint_limits[:, 1] - 1e-1, (chain.dof,))
 chain.configuration[0] = 2.0
 print(type(chain.configuration))

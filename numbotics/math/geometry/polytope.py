@@ -8,15 +8,8 @@ from scipy.optimize import linprog
 from scipy.sparse import csc_array
 from qpsolvers import solve_qp
 
+from numbotics.math.optimization import SDP_SOLVER
 from .ellipse import Ellipse
-
-
-SCALE_MODES = Literal["best", "fast"]
-
-if cp.MOSEK in cp.installed_solvers():
-    SDP_SOLVER = cp.MOSEK
-else:
-    SDP_SOLVER = cp.CLARABEL
 
 
 
@@ -175,7 +168,7 @@ class Polytope:
         return E.volume()
 
 
-    def scale(self, scale: float, mode: SCALE_MODES = "best"):
+    def scale(self, scale: float, mode: Literal["best", "fast"] = "best"):
         if scale <= 0:
             raise ValueError("scale must be positive")
         if mode == "best":

@@ -11,6 +11,7 @@ from scipy.optimize import (
 )
 
 from numbotics.math.geometry import Polytope, Ellipse, ConvexSet
+from numbotics.math.optimization import SDP_SOLVER
 from numbotics.robots import Robot
 from numbotics.physics import Link, PhysicsObject
 from numbotics.utils import logger, cpu_count, ResourceThreadPool
@@ -157,7 +158,7 @@ class IrisSolver:
         cons = [P(x), O(x)]
         obj = cp.Minimize(cp.quad_form(x - E.d, E.C.T @ E.C))
         prob = cp.Problem(obj, cons)
-        prob.solve(solver=cp.MOSEK)
+        prob.solve(solver=SDP_SOLVER)
         return x.value
 
 
@@ -255,4 +256,3 @@ class IrisSolver:
         print(f"final largest inscribed ellipse volume: {E.volume()}")
 
         return P
-

@@ -38,7 +38,7 @@ manatee = phys.object.Mesh(
 manatee.pose = trans_mat(pos=np.array([10, -0.5, 10]))
 
 
-mesh = phys.object.Mesh(0.1, collision_kwargs={'filename': "./numbotics/tests/models/base_link.obj", 'auto_center': True}, linear_damping=0.0, angular_damping=0.0)
+mesh = phys.object.Mesh(0.1, "./numbotics/tests/models/base_link.obj", auto_center=True, linear_damping=0.0, angular_damping=0.0)
 mesh.position = np.array([0, 0, 1])
 # mesh.pose = T
 
@@ -67,12 +67,12 @@ Tlink[:3, 3] = np.array([0.5, 0.0, 0.0])
 Tlink[:3, :3] = R.from_euler("y", -np.pi / 2.0).as_matrix()
 
 link_list = [
-    phys.DummyLink(trans_mat(), 0),
-    phys.BasicLink(Tlink, mass=5.0, geometry=phys.Geometry.CYLINDER, radius=0.1, height=1.0),
-    phys.BasicLink(Tlink, mass=5.0, geometry=phys.Geometry.CYLINDER, radius=0.1, height=1.0),
-    phys.BasicLink(Tlink, mass=5.0, geometry=phys.Geometry.CYLINDER, radius=0.1, height=1.0),
-    phys.BasicLink(Tlink, mass=5.0, geometry=phys.Geometry.CYLINDER, radius=0.1, height=1.0),
-    phys.DummyLink(trans_mat(), 0.01),
+    phys.DummyLink(offset=trans_mat(), mass=0),
+    phys.BasicLink(offset=Tlink, mass=5.0, geometry=phys.Geometry.CYLINDER, radius=0.1, height=1.0),
+    phys.BasicLink(offset=Tlink, mass=5.0, geometry=phys.Geometry.CYLINDER, radius=0.1, height=1.0),
+    phys.BasicLink(offset=Tlink, mass=5.0, geometry=phys.Geometry.CYLINDER, radius=0.1, height=1.0),
+    phys.BasicLink(offset=Tlink, mass=5.0, geometry=phys.Geometry.CYLINDER, radius=0.1, height=1.0),
+    phys.DummyLink(offset=trans_mat(), mass=0.01),
 ]
 print('TEST JOINTS--------------------------------')
 joint_list = [
@@ -143,7 +143,7 @@ test_stack_del()
 test_chain_del()
 
 start_img_t = time.time()
-image = world.depth_image(780, 520, trans_mat(pos=np.array([-10, 0, 10])))
+image = world.image(780, 520, trans_mat(pos=np.array([-10, 0, 10])), rgb=False, depth=True)
 img_end_t = time.time()
 print(f"Image time: {img_end_t - start_img_t} seconds")
 

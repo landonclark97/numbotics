@@ -7,10 +7,10 @@ readme = "README.md"
 packages = [{include = "numbotics"}]
 
 [tool.poetry.dependencies]
-python = "~3.11"
+python = ">=3.11"
 scipy = "^1.15.0"
 cvxpy = "^1.6.0"
-mosek = "^10.1.21"
+mosek = {version = "^10.1.21", optional = true, python = ">=3.11,<3.13"}
 pybullet = "^3.2.6"
 pyyaml = "^6.0.1"
 qpsolvers = "^4.5.0"
@@ -22,13 +22,18 @@ vhacdx = "^0.0.8.post2"
 meshcat = {git = "https://github.com/meshcat-dev/meshcat-python.git"}
 hnswlib = "^0.8.0"
 urdf-parser-py = "^0.0.4"
-numba = "^0.61.2"
+numba = "^0.65.1"
 numpy = "^2.2.0"
 faiss-cpu = "^1.11.0"
+rtree = "^1.4.1"
+nvxpy = "^0.4.1"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.5"
 ruff = "^0.9.10"
+
+[tool.poetry.extras]
+mosek = ["mosek"]
 
 [tool.pytest.ini_options]
 testpaths = ["numbotics/tests"]

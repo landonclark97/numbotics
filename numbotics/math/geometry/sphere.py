@@ -4,16 +4,6 @@ import numpy as np
 import cvxpy as cp
 from scipy.special import gamma
 
-from numbotics.math import is_PSD
-
-
-SCALE_MODES = Literal["best", "fast"]
-
-if cp.MOSEK in cp.installed_solvers():
-    SDP_SOLVER = cp.MOSEK
-else:
-    SDP_SOLVER = cp.CLARABEL
-
 
 
 class Sphere:

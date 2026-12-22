@@ -1,6 +1,8 @@
 __all__ = [
     "CollisionShape",
     "PhysicsObject",
+    "PointCloud",
+    "PointCloudPoint",
     "Cube",
     "Cuboid",
     "Sphere",
@@ -45,6 +47,7 @@ from .object import (
     Cylinder,
 )
 from .world import World, get_world
+from .pointcloud import PointCloud, PointCloudPoint
 from .chain import Link, DummyLink, BasicLink, Chain, SerialChain, GraphChain
 from .constraint import Constraint, Joint
 from .collision import Contact, Proximity, CollisionShape

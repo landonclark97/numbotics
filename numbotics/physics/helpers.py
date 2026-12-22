@@ -111,7 +111,7 @@ class _VelocityArray(_IndexableArray):
         self.chain._pyb_client.resetJointState(
             self.chain._pyb_id,
             self.chain._Chain__nonfixed_indices_pyb[key],
-            targetValue=self.chain._pyb_client.getJointState(self.chain._pyb_id, key)[0],
+            targetValue=self.chain._pyb_client.getJointState(self.chain._pyb_id, self.chain._Chain__nonfixed_indices_pyb[key])[0],
             targetVelocity=float(value),
         )
 
@@ -304,6 +304,8 @@ def _chain_from_urdf(urdf_path: str):
         G.add_node(link.name, link=link_i)
 
     for joint in urdf.joints:
+        
+        joint_args = {}
         if joint.type == 'continuous':
             joint_type = phys.Constraint.REVOLUTE
         else:
@@ -327,7 +329,6 @@ def _chain_from_urdf(urdf_path: str):
             assert joint.type == 'fixed'
             axis = np.array([0, 0, 0])
 
-        joint_args = {}
         if joint.limit is not None:
             if hasattr(joint.limit, 'lower'):
                 joint_args.update({'lower_limit': joint.limit.lower})

@@ -2,6 +2,7 @@ import weakref
 import time
 from typing import Callable, Any
 import contextlib
+import copy
 
 import numpy as np
 from scipy.spatial.transform import Rotation as _R
@@ -10,14 +11,20 @@ from pybullet_utils.bullet_client import BulletClient
 from numbotics.physics import pyb
 from numbotics.graphics import Visualizer
 from numbotics.math import trans_mat
-from numbotics.utils import Shape, pipes
-from .object import PhysicsObject, Cube
+from numbotics.utils import Image, Shape, pipes
+from .object import PhysicsObject
+from .pointcloud import PointCloud
 from .chain import Chain, Link
 from .constraint import Constraint, Joint
 
 
 WORLD_INSTANCES: dict[str, 'World'] = {}
 SELECTED_WORLD: str | None = None
+
+
+class _ClosedBulletClient:
+    def disconnect(self):
+        pass
 
 
 
@@ -38,7 +45,7 @@ def get_world(name: str | None = None):
 
 class World:
 
-    def __init__(self, name: str | None = None, visualize: bool = False):
+    def __init__(self, name: str | None = None, visualize: bool = False, grid: bool = True):
         global WORLD_INSTANCES, SELECTED_WORLD
         # If we use normal dicts, objects created in functions and other
         # local scopes will not be deleted automatically because the
@@ -57,11 +64,14 @@ class World:
         self._pyb_entity_map = weakref.WeakValueDictionary()
         self._callbacks = weakref.WeakValueDictionary()
         self._constraints = {}
+        self._gravity = np.zeros(3)
+        self._traces = {}
 
-        self._vis = Visualizer() if visualize else None
+        self._vis = Visualizer(grid=grid) if visualize else None
 
         with pipes():
             self._pyb_client = BulletClient(connection_mode=pyb.DIRECT)
+        self._pyb_client.setGravity(self._gravity[0], self._gravity[1], self._gravity[2])
 
 
     def __del__(self):
@@ -73,6 +83,8 @@ class World:
         self._pyb_entity_map = None
         self._callbacks = None
         self._constraints = None
+        self._gravity = None
+        self._traces = None
 
         if self._vis is not None:
             self._vis.close()
@@ -95,65 +107,309 @@ class World:
             return None
 
 
+    @property
+    def animation(self):
+        if self._vis is None:
+            return None
+        return self._vis._animation
+
+
     @contextlib.contextmanager
-    def pool(self, poolsize: int = 1):
-        global WORLD_INSTANCES
-        
-        worlds = weakref.WeakSet()
-        world_refs = []
-        bodies = []
-        p_idx = 0
-        
-        for _ in range(poolsize):
-            while (world_name := f'{self.name}_subworld_{p_idx}') in WORLD_INSTANCES:
-                p_idx += 1
-            
-            world = World(name=world_name)            
-            worlds.add(world)
-            world_refs.append(world)
+    def recording(
+            self,
+            fps: int | None = None,
+            play: bool = True,
+            repetitions: int = 1,
+            keep_alive: bool = True,
+        ):
+        vis = self._require_visualizer("record MeshCat animation")
+        if fps is None:
+            fps = int(round(1.0 / self.dt))
 
-            for _, body in sorted(list((key, value) for key, value in self._pyb_entity_map.items()), key=lambda x: x[0]):
+        vis.start_recording(fps=fps)
+        try:
+            self.update_visualizer()
+            vis.advance_recording_frame()
+            yield self
+        finally:
+            vis.stop_recording(play=play, repetitions=repetitions)
+            if keep_alive:
+                self._keep_recording_alive(repetitions=repetitions)
 
-                _cls = type(body)
-            
-                body_attrs = body.__dict__.copy()
-                body_attrs = {key.strip('_'): value for key, value in body_attrs.items()}
-                for attr in _cls.inferred_attrs():
-                    body_attrs.pop(attr, None)
-                body_attrs['world_name'] = world_refs[-1].name                
 
-                if isinstance(body, PhysicsObject):
-                    geom_info = body._collision_shape._shape_info.copy()
-                    if isinstance(body, Cube):
-                        geom_info['half_extent'] = geom_info['half_extents'][0]
-                        del geom_info['half_extents']
+    def play_recording(self, repetitions: int = 1):
+        self._require_visualizer("play MeshCat animation").play_recording(repetitions=repetitions)
 
-                    bodies.append(_cls(**body_attrs, **geom_info))
 
-                    bodies[-1].pose = body.pose
-                    bodies[-1].velocity = body.velocity
+    def _keep_recording_alive(self, repetitions: int = 1):
+        try:
+            input("Press Enter to close simulation recording...")
+        except EOFError:
+            pass
 
-                elif isinstance(body, Chain):
-                    bodies.append(_cls(**body_attrs))
 
-                    bodies[-1].base_pose = body.base_pose
-                    bodies[-1].base_velocity = body.base_velocity
-                    
-                    bodies[-1].configuration = body.configuration
-                    bodies[-1].velocity = body.velocity
-                    bodies[-1].effort = body.effort
+    def _require_visualizer(self, action: str):
+        if self._vis is None:
+            raise ValueError(f"World must be created with visualize=True to {action}")
+        return self._vis
 
-            p_idx += 1
+
+    @contextlib.contextmanager
+    def pool(
+            self,
+            poolsize: int = 1,
+            name_prefix: str | None = None,
+            visualize: bool = False,
+            grid: bool = True,
+        ):
+        global SELECTED_WORLD
+
+        if poolsize < 1:
+            raise ValueError("poolsize must be at least 1")
+
+        worlds = []
+        prefix = self.name if name_prefix is None else name_prefix
+        selected_world = SELECTED_WORLD
 
         try:
+            for i in range(poolsize):
+                worlds.append(
+                    self._clone(
+                        name=self._next_pool_world_name(f"{prefix}_subworld", start=i),
+                        visualize=visualize,
+                        grid=grid,
+                    )
+                )
+            SELECTED_WORLD = selected_world
             yield worlds
-        
         finally:
-            del bodies
-            for world in world_refs:
-                del WORLD_INSTANCES[world.name]
-            del worlds
-            del world_refs
+            for world in reversed(worlds):
+                world._close()
+            SELECTED_WORLD = selected_world if selected_world in WORLD_INSTANCES else None
+
+
+    def _clone(self, name: str, visualize: bool = False, grid: bool = True):
+        target = World(name=name, visualize=visualize, grid=grid)
+        cloned_objects = {}
+
+        try:
+            target.dt = self.dt
+            target.gravity = np.array(self.gravity, dtype=float, copy=True)
+
+            for body in self._registered_bodies():
+                cloned = body._clone_to_world(world_name=target.name)
+                cloned_objects[body.name] = cloned
+
+            cloned_callbacks = self._clone_callbacks_to(target, cloned_objects)
+            target._pool_refs = list(cloned_objects.values()) + cloned_callbacks
+            self._clone_constraints_to(target, cloned_objects)
+        except Exception:
+            target._close()
+            raise
+
+        return target
+
+
+    def _close(self):
+        global WORLD_INSTANCES, SELECTED_WORLD
+
+        bodies = list(self._static_objects.values()) + list(self._dynamic_objects.values())
+
+        for constraint_id in list(self._constraints.values()):
+            try:
+                self._pyb_client.removeConstraint(constraint_id)
+            except Exception:
+                pass
+
+        if self._vis is not None:
+            for body in bodies:
+                try:
+                    self.unregister(body)
+                except Exception:
+                    pass
+            self._vis.close()
+            self._vis = None
+
+        for body in bodies:
+            try:
+                self._detach_body(body)
+            except Exception:
+                pass
+
+        self._static_objects.clear()
+        self._dynamic_objects.clear()
+        self._pyb_entity_map.clear()
+        self._callbacks.clear()
+        self._constraints.clear()
+        self._traces.clear()
+
+        if self._pyb_client is not None:
+            self._pyb_client.disconnect()
+            self._pyb_client = _ClosedBulletClient()
+
+        if hasattr(self, "_pool_refs"):
+            self._pool_refs.clear()
+
+        WORLD_INSTANCES.pop(self.name, None)
+        if SELECTED_WORLD == self.name:
+            SELECTED_WORLD = None
+
+
+    def _registered_bodies(self):
+        bodies = []
+        seen = set()
+
+        for registry in (self._static_objects, self._dynamic_objects):
+            for body in list(registry.values()):
+                if id(body) in seen:
+                    continue
+                seen.add(id(body))
+                bodies.append(body)
+
+        return bodies
+
+
+    def _detach_body(self, body):
+        if isinstance(body, PointCloud):
+            if body._pyb_ids is not None:
+                for pyb_id in body._pyb_ids:
+                    try:
+                        body._pyb_client.removeBody(pyb_id)
+                    except Exception:
+                        pass
+            body._pyb_ids = None
+            body._pyb_id = None
+            body._world_name = None
+            body._pyb_client = None
+            return
+
+        if isinstance(body, (PhysicsObject, Chain)):
+            if body._pyb_id is not None:
+                try:
+                    body._pyb_client.removeBody(body._pyb_id)
+                except Exception:
+                    pass
+            body._pyb_id = None
+            body._world_name = None
+            body._pyb_client = None
+
+            if isinstance(body, Chain):
+                for link in body._links:
+                    link._body_id = None
+                    link._world_name = None
+                    link._pyb_client = None
+            return
+
+        raise ValueError(f"Unknown body type: {type(body)}")
+
+
+    def _clone_callbacks_to(self, target: 'World', cloned_objects: dict):
+        cloned_callbacks = []
+
+        for callback in list(self._callbacks.values()):
+            cloned = copy.copy(callback)
+            if hasattr(callback, "_body"):
+                cloned._body = weakref.proxy(
+                    self._map_entity_to_world(callback._body, target, cloned_objects)
+                )
+            if hasattr(callback, "_local_offset"):
+                cloned._local_offset = np.array(callback._local_offset, dtype=float, copy=True)
+
+            target.add_callback(cloned)
+            cloned_callbacks.append(cloned)
+
+        return cloned_callbacks
+
+
+    def _clone_constraints_to(self, target: 'World', cloned_objects: dict):
+        for _, constraint_id in self._constraints.items():
+            info = self._pyb_client.getConstraintInfo(constraint_id)
+
+            parent_body_id, parent_link_index = self._map_body_link_to_world(
+                target,
+                cloned_objects,
+                body_id=info[0],
+                link_index=info[1],
+            )
+            child_body_id, child_link_index = self._map_body_link_to_world(
+                target,
+                cloned_objects,
+                body_id=info[2],
+                link_index=info[3],
+            )
+
+            cloned_constraint_id = target._pyb_client.createConstraint(
+                parentBodyUniqueId=parent_body_id,
+                parentLinkIndex=parent_link_index,
+                childBodyUniqueId=child_body_id,
+                childLinkIndex=child_link_index,
+                jointType=info[4],
+                jointAxis=info[5],
+                parentFramePosition=info[6],
+                childFramePosition=info[7],
+                parentFrameOrientation=info[8],
+                childFrameOrientation=info[9],
+            )
+            target._constraints[(parent_body_id, parent_link_index, child_body_id, child_link_index)] = (
+                cloned_constraint_id
+            )
+
+
+    def _map_body_link_to_world(
+            self,
+            target: 'World',
+            cloned_objects: dict,
+            *,
+            body_id: int,
+            link_index: int,
+        ):
+        source_entity = self._pyb_entity_map[body_id]
+
+        if isinstance(source_entity, Chain):
+            if link_index == -1:
+                target_chain = cloned_objects[source_entity.name]
+                return target_chain._pyb_id, -1
+
+            target_entity = self._map_entity_to_world(
+                source_entity._links_from_indices[link_index],
+                target,
+                cloned_objects,
+            )
+            return target_entity._body_id, target_entity._index
+
+        target_entity = self._map_entity_to_world(source_entity, target, cloned_objects)
+        if hasattr(target_entity, "_body_id"):
+            return target_entity._body_id, target_entity._index
+        return target_entity._pyb_id, -1
+
+
+    def _map_entity_to_world(self, entity, target: 'World', cloned_objects: dict):
+        source_name = entity.name
+        if source_name in cloned_objects:
+            return cloned_objects[source_name]
+
+        if source_name.startswith(f"{self.name}:"):
+            target_name = f"{target.name}:{source_name[len(self.name) + 1:]}"
+            target_entity = target.get_object(target_name)
+            if target_entity is not None:
+                return target_entity
+
+            if ":point_" in target_name:
+                pointcloud_name, point_name = target_name.rsplit(":point_", 1)
+                pointcloud = target.get_object(pointcloud_name)
+                if pointcloud is not None:
+                    return pointcloud._entity_from_link_index(int(point_name))
+
+        raise ValueError(f"Could not map entity {source_name} to cloned world {target.name}")
+
+
+    def _next_pool_world_name(self, prefix: str, start: int = 0):
+        index = start
+        while True:
+            name = f"{prefix}_{index}"
+            if name not in WORLD_INSTANCES:
+                return name
+            index += 1
 
 
     def step(self, sleep: bool = False):
@@ -164,6 +420,8 @@ class World:
 
         self._pyb_client.stepSimulation()
         self.update_visualizer()
+        if self._vis is not None and self._vis.is_recording:
+            self._vis.advance_recording_frame()
         
         step_end = time.time()
         if sleep and (step_end - step_start) < self.dt:
@@ -173,6 +431,8 @@ class World:
     def step_collision_detection(self):
         self._pyb_client.performCollisionDetection()
         self.update_visualizer()
+        if self._vis is not None and self._vis.is_recording:
+            self._vis.advance_recording_frame()
                 
 
     def update_visualizer(self):
@@ -197,8 +457,36 @@ class World:
                             T = T @ trans_mat(orn=_R.from_euler("x", -np.pi / 2).as_matrix())
                         self._vis.set_transform(link.name, T)
 
+                elif isinstance(body, PointCloud):
+                    continue
                 else:
                     raise ValueError(f"Unknown body type: {type(body)}")
+
+            for name, trace in self._traces.items():
+                point = trace['fn']()
+                buf = trace['buffer']
+                if len(buf) >= trace['max_points']:
+                    buf.pop(0)
+                buf.append(point.copy())
+                if len(buf) >= 2:
+                    self._vis.draw_trace(name, np.array(buf), color=trace['color'], linewidth=trace['linewidth'])
+
+
+    def add_trace(self, name: str, fn: 'Callable', color: tuple = (1.0, 1.0, 1.0), max_points: int = 10_000, linewidth: float = 1.0):
+        hex_color = (int(color[0] * 255) << 16) | (int(color[1] * 255) << 8) | int(color[2] * 255)
+        self._traces[name] = {
+            'fn': fn,
+            'buffer': [],
+            'max_points': max_points,
+            'color': hex_color,
+            'linewidth': linewidth,
+        }
+
+
+    def remove_trace(self, name: str):
+        self._traces.pop(name, None)
+        if self._vis is not None:
+            self._vis.remove_trace(name)
 
 
     def clear(self):
@@ -207,6 +495,10 @@ class World:
         self._pyb_entity_map = weakref.WeakValueDictionary()
         self._callbacks = weakref.WeakValueDictionary()
         self._constraints = {}
+        self._gravity = np.zeros(3)
+        self._traces = {}
+
+        self._pyb_client.setGravity(self._gravity[0], self._gravity[1], self._gravity[2])
         self._pyb_client.resetSimulation()
 
 
@@ -227,11 +519,12 @@ class World:
 
     @property
     def gravity(self):
-        pass
+        return self._gravity
 
 
     @gravity.setter
     def gravity(self, g: np.ndarray):
+        self._gravity = np.array(g)
         self._pyb_client.setGravity(g[0], g[1], g[2])
 
 
@@ -249,14 +542,18 @@ class World:
 
 
     def register(self, body):
-        if not isinstance(body, PhysicsObject) and not isinstance(body, Chain):
+        if not isinstance(body, PhysicsObject) and not isinstance(body, Chain) and not isinstance(body, PointCloud):
             raise ValueError(f"Unknown body type: {type(body)}")
 
         if body._static:
             self._static_objects[body.name] = body
         else:
             self._dynamic_objects[body.name] = body
-        self._pyb_entity_map[body._pyb_id] = body
+        if isinstance(body, PointCloud):
+            for point in body._links_from_indices.values():
+                self._pyb_entity_map[point._pyb_id] = point
+        else:
+            self._pyb_entity_map[body._pyb_id] = body
 
         if self._vis is not None:
             
@@ -264,9 +561,10 @@ class World:
                 T = body.pose
                 if body._visual_shape.shape == Shape.CYLINDER:
                     T = T @ trans_mat(orn=_R.from_euler("x", -np.pi / 2).as_matrix())
-                self._vis.register(body.name, body._visual_shape.visual_shape)
+                self._vis.register(body.name, body._visual_shape.visual_shape, body._visual_shape.material)
                 self._vis.set_transform(body.name, T)
-                self._vis.set_color(body.name, body._visual_shape.color)
+                if body._visual_shape.material is None:
+                    self._vis.set_color(body.name, body._visual_shape.color)
             
             elif isinstance(body, Chain):
                 poses = body.poses
@@ -280,13 +578,26 @@ class World:
                         # between PyBullet and Meshcat
                         T = T @ trans_mat(orn=_R.from_euler("x", -np.pi / 2).as_matrix())
 
-                    self._vis.register(link.name, link._visual_shape.visual_shape)
+                    self._vis.register(
+                        link.name,
+                        link._visual_shape.visual_shape,
+                        link._visual_shape.material,
+                    )
                     self._vis.set_transform(link.name, T)
-                    self._vis.set_color(link.name, link._visual_shape.color)
+                    if link._visual_shape.material is None:
+                        self._vis.set_color(link.name, link._visual_shape.color)
+
+            elif isinstance(body, PointCloud):
+                if body._visual_shape.shape != Shape.EMPTY:
+                    self._vis.register(
+                        body.name,
+                        body._visual_shape.visual_shape,
+                        body._visual_shape.material,
+                    )
 
 
     def unregister(self, body):
-        if not isinstance(body, PhysicsObject) and not isinstance(body, Chain):
+        if not isinstance(body, PhysicsObject) and not isinstance(body, Chain) and not isinstance(body, PointCloud):
             raise ValueError(f"Unknown body type: {type(body)}")
         
         if self._vis is not None:
@@ -295,12 +606,19 @@ class World:
             elif isinstance(body, Chain):
                 for link in body._links:
                     self._vis.unregister(link.name)
+            elif isinstance(body, PointCloud):
+                if body._visual_shape.shape != Shape.EMPTY:
+                    self._vis.unregister(body.name)
 
-        if body in self._static_objects:
+        if body.name in self._static_objects:
             del self._static_objects[body.name]
-        elif body in self._dynamic_objects:
+        elif body.name in self._dynamic_objects:
             del self._dynamic_objects[body.name]
-        del self._pyb_entity_map[body._pyb_id]
+        if isinstance(body, PointCloud):
+            for point in body._links_from_indices.values():
+                self._pyb_entity_map.pop(point._pyb_id, None)
+        else:
+            del self._pyb_entity_map[body._pyb_id]
 
         if f'callback_{body.name}' in self._callbacks:
             del self._callbacks[f'callback_{body.name}']
@@ -338,8 +656,10 @@ class World:
             body2_id = body2._pyb_id
             body2_link_index = -1
 
-        parent_pose = constraint._offset @ constraint._parent_pose
-        child_pose = constraint._offset @ constraint._child_pose
+        parent_pose = constraint.parent_pose if constraint.parent_pose is not None else np.eye(4)
+        child_pose = constraint.child_pose if constraint.child_pose is not None else np.eye(4)
+        parent_pose = constraint.offset @ parent_pose
+        child_pose = constraint.offset @ child_pose
         self._constraints[(body1_id, body1_link_index, body2_id, body2_link_index)] = (
             self._pyb_client.createConstraint(
                 parentBodyUniqueId=body1_id,
@@ -360,20 +680,27 @@ class World:
         )
 
 
-    def depth_image(
-            self, 
-            width: int, 
-            height: int, 
+    def image(
+            self,
+            width: int,
+            height: int,
             camera_pose: np.ndarray,
             near: float = 0.01,
             far: float = 1000,
             fov: float = 60,
+            rgb: bool = True,
+            depth: bool = True,
+            segmentation: bool = False,
         ):
+        if not (rgb or depth or segmentation):
+            raise ValueError("At least one of rgb, depth, or segmentation must be True")
+
         # Camera is based at camera pose position, looking through x-axis,
         # with z-axis representing the "up" direction.
+        camera_position = camera_pose[:3, 3]
         view_mat = self._pyb_client.computeViewMatrix(
-            cameraEyePosition=camera_pose[:3, 3].tolist(),
-            cameraTargetPosition=camera_pose[:3, 0].tolist(),
+            cameraEyePosition=camera_position.tolist(),
+            cameraTargetPosition=(camera_position + camera_pose[:3, 0]).tolist(),
             cameraUpVector=camera_pose[:3, 2].tolist(),
         )
 
@@ -384,15 +711,35 @@ class World:
             farVal=far,
         )
 
-        image = self._pyb_client.getCameraImage(
+        image_flags = 0 if segmentation else self._pyb_client.ER_NO_SEGMENTATION_MASK
+        raw_image = self._pyb_client.getCameraImage(
             width, 
             height, 
             viewMatrix=view_mat, 
             projectionMatrix=proj_mat, 
             renderer=self._pyb_client.ER_BULLET_HARDWARE_OPENGL,
-            flags=self._pyb_client.ER_NO_SEGMENTATION_MASK,
+            flags=image_flags,
         )
 
-        depth_img = np.array(image[3]).reshape(height, width, 1)
+        rgb_img = None
+        if rgb:
+            rgb_img = np.array(raw_image[2], dtype=np.uint8).reshape(height, width, 4)
 
-        return (far * near) / (far - (far - near) * depth_img)
+        depth_img = None
+        if depth:
+            depth_buffer = np.array(raw_image[3], dtype=float).reshape(height, width)
+            depth_img = (far * near) / (far - (far - near) * depth_buffer)
+
+        segmentation_img = None
+        if segmentation:
+            segmentation_img = np.array(raw_image[4]).reshape(height, width)
+
+        return Image(
+            rgb=rgb_img,
+            depth=depth_img,
+            segmentation=segmentation_img,
+            camera_pose=camera_pose,
+            fov=fov,
+            near=near,
+            far=far,
+        )

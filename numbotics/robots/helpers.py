@@ -61,6 +61,8 @@ def nb_joint_transform(offset: np.ndarray, axis: np.ndarray, q: np.ndarray, join
         dist_along_axis *= q
         translated_offsets = np.zeros((B, 4, 4))
         translated_offsets[:,3,3] = 1.0
+        for i in prange(B):
+            translated_offsets[i, :3, :3] = R
         translated_offsets[:, :3, 3] = offset[:3, 3] + dist_along_axis
         return translated_offsets
     

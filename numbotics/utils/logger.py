@@ -1,8 +1,8 @@
 import sys
 
-INFO_HEADER = " NUMBOT INFO: "
-WARN_HEADER = " NUMBOT WARNING: "
-ERR_HEADER = " NUMBOT ERROR: "
+INFO_HEADER = " NUMBOTICS INFO: "
+WARN_HEADER = " NUMBOTICS WARNING: "
+ERR_HEADER = " NUMBOTICS ERROR: "
 
 
 def info(info_string, *args, **kwargs):
