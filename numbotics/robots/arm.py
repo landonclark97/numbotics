@@ -410,7 +410,7 @@ class Arm(Robot):
         return T.reshape(*initial_q_shape[:-1], 4, 4)
 
 
-    def jacobian(self, q: np.ndarray, frame: str, use_com: bool = False, local_pose: np.ndarray | None = None, global_pose: np.ndarray | None = False):
+    def jacobian(self, q: np.ndarray, frame: str, use_com: bool = False, local_pose: np.ndarray | None = None, global_pose: np.ndarray | None = None):
 
         sequence = self._link_joint_sequence.get(frame)
         if sequence is None:
@@ -448,12 +448,12 @@ class Arm(Robot):
                 global_pose = global_pose.reshape(-1, 4, 4)
         
         offsets, axes, joint_types, joint_idxs = sequence
-        T_mats = np.zeros((q.shape[0], offsets.shape[0], 4, 4))
+        T_mats = np.zeros((q.shape[0], axes.shape[0] + 1, 4, 4))
         T = np.tile(self.base_pose, (q.shape[0], 1, 1))
         com_offset = self._links_from_nodes[frame]._offset
 
         J = np.zeros((q.shape[0], 6, self.dof))
-        if len(offsets) > 1:
+        if len(axes) > 0:
             J = nb_compute_jacobian(T, T_mats, com_offset, offsets, axes, joint_types, joint_idxs, q, local_pose, global_pose, use_com)
 
         if len(initial_q_shape) == 1:
